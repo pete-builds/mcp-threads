@@ -281,15 +281,15 @@ exceptiongroup==1.3.2 \
     --hash=sha256:41c6a70dfec22050d3d8b43386b059a4dc0bca3f3d40a40971cb206fff1785af \
     --hash=sha256:ca82e69f0cb535fbde934885744b67669a3efddd50fe7bc00d3398839fcaddec
     # via fastmcp-slim
-fastmcp==4.2.6 \
-    --hash=sha256:828b8b34f4b0b4656ee7e2cdfc49989e30d6a2b4b3d234fd3203fe1bb3632734 \
-    --hash=sha256:df629f183202124342a2cad58b069b4058d8bb53696a015694e41b128bf21651
+fastmcp==4.2.7 \
+    --hash=sha256:551864d5ab78301a4d1c06260a1547c7d3460445af69f9ed0e881d8baad30aad \
+    --hash=sha256:df6757b7612dde81fe06f0744931f3b5f5b06e6e1fe9f3ce0aabeee2ec2ca562
     # via
     #   -r requirements.in
     #   pete-mcp-core
-fastmcp-slim==4.2.6 \
-    --hash=sha256:15467ae9bb3fc80897dec7b37eab5310b47b75066b56720e286a3c08fd469577 \
-    --hash=sha256:20fa67fd970ef806aa8b387db6a4f2a8d6fc37007186169c90f050ccb3bcec04
+fastmcp-slim==4.2.7 \
+    --hash=sha256:0b9268d1c30834f19eca4551d01a1ab84589fe8d128232d6c052dcf33a948737 \
+    --hash=sha256:4aedcf70593df8d8a19deadb2694d249e99fc8349c26ab0d90c9ef80518eab9c
     # via fastmcp
 griffelib==2.4.1 \
     --hash=sha256:40c028dd2e623f464423f0e11e3c553158f1cf4f1368239a370534d73e1407ff \
@@ -393,9 +393,9 @@ pathable==0.6.0 \
 pete-mcp-core @ https://github.com/pete-builds/pete-mcp-core/archive/18f22618723b38493fb20039083c68f014cafb2e.tar.gz \
     --hash=sha256:f5d9f52b9acc91d2354c11deb657f95afeb124709954b0b929c2b5cce71596c0
     # via -r requirements.in
-platformdirs==4.14.9 \
-    --hash=sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d \
-    --hash=sha256:d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea
+platformdirs==4.14.10 \
+    --hash=sha256:07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207 \
+    --hash=sha256:4c3da89ceb5c706064290a7c1e38bda618f8efeeecb10b738312a35ed6d9e2f0
     # via fastmcp-slim
 py-key-value-aio==0.5.0 \
     --hash=sha256:14268b72d1e2b94268c5b457a9bb065e9ee031c6617fa9c5adac795a776ccbfa \
@@ -558,9 +558,9 @@ pydantic-core==2.50.5 \
     --hash=sha256:fa66340c6d3e08a276803812e7665312dfc75dd24eedfa8e09f18a0f8e3e0e8f \
     --hash=sha256:feb8c87dbc4684777ddafbf37c922d9e2748272ba61e362ebf85db73ebda6234
     # via pydantic
-pydantic-settings==2.16.3 \
-    --hash=sha256:10e36f616623ebb586c05ca3d3cd22927146869db413d4f14c20c514442a1337 \
-    --hash=sha256:d1db16a2d34006323a1b42c0640898da58adfbad7ec30baaa9e2b18aafc08999
+pydantic-settings==2.16.4 \
+    --hash=sha256:4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75 \
+    --hash=sha256:673acf91cd87e608bdebb9fe45796ba643714357299f9484642d5601b145b508
     # via
     #   -r requirements.in
     #   fastmcp-slim
