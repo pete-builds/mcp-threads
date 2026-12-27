@@ -38,8 +38,8 @@ Anyone who can call this server can post as you.
 
 | State | HTTP code | `status` |
 |---|---|---|
-| More than 14 days left | `200` | `ok` |
-| 14 days or fewer left | `503` | `warning` |
+| More than 14 whole days left | `200` | `ok` |
+| 14 whole days or fewer left | `503` | `warning` |
 | Expired, or the file is unreadable | `503` | `critical` |
 | No token | `503` | `unseeded` |
 
@@ -54,6 +54,8 @@ Anyone who can call this server can post as you.
   "version": "0.3.0"
 }
 ```
+
+Days are rounded down, so 14.9 days left counts as 14.
 
 Any uptime monitor works. Alert on any answer that is not `200`.
 
@@ -74,17 +76,19 @@ Every tool returns a JSON string in one of two shapes:
 
 If `post_chain` fails partway, it returns `data` with `"complete": false`, the posts that are already live, `remaining_text`, and `resume_reply_to_id`. To finish the thread, call `post_chain` again with `text` set to `remaining_text` and `reply_to_id` set to `resume_reply_to_id`.
 
+**If the error was a timeout or a lost connection, check your timeline first.** The failed post may have gone live anyway, and it is still in `remaining_text`. If it did, remove it from the text and reply to that post instead, or you will publish it twice.
+
 `get_publishing_limit` reports a `source`. `api` is Meta's own count. Anything else means that Meta's count was not fully available and the server used its local log, which misses posts made in the Threads app.
 
 ## Troubleshooting
 
 | What you see | Cause and fix |
 |---|---|
-| The container keeps restarting, and the log says `Bearer token required` | `MCP_AUTH_TOKEN` is empty. Set it in `.env`. |
+| The container keeps restarting, and the log says `Bearer token required` | `MCP_AUTH_TOKEN` is empty. Set it in `.env`, then run `docker compose up -d --force-recreate`. |
 | `docker compose up` cannot find the image | That version is not published. Build it: `docker build -t <image from docker-compose.yml> .` |
 | The client says it is connected but shows no tools | Start a new client session. Many clients load tools only at startup. |
 | Every request gets `401` | The client's `Authorization: Bearer` header does not match `MCP_AUTH_TOKEN`. |
-| `AUTH_FAILED` with `missing_scope` | The token lacks a permission. [Add it and replace the token](token.md#replacing-a-dead-token). |
+| `AUTH_FAILED` with `missing_scope` | The permission is not in `THREADS_GRANTED_SCOPES`, or the token lacks it. If the token has it, add it to that setting and run `docker compose up -d --force-recreate`. If not, [add it and replace the token](token.md#replacing-a-dead-token). |
 | `AUTH_FAILED` saying the token expired | [Replace the token](token.md#replacing-a-dead-token). |
 | An image post never becomes ready | Call `get_container_status`. It returns Meta's reason. Images can be up to 8 MB, 320 to 1440 pixels wide, and at most 10:1. |
 

@@ -33,7 +33,7 @@ Use the **User Token Generator** on the Threads use case's Settings page:
 2. Add the account under **Add or Remove Threads Testers**.
 3. Accept the invite in Threads: Settings > Account > Website permissions > Invites.
 4. Reload the dashboard's Settings page and generate the token.
-5. Put it in `.env` as `THREADS_SEED_TOKEN`.
+5. Put it in `.env` as `THREADS_SEED_TOKEN` and start the server soon after. The server cannot see when Meta issued the token, so it counts 60 days from its own first start. If you wait 30 days, the real expiry comes 30 days before the date the server shows.
 
 ### If the generator is not available: OAuth
 
@@ -71,17 +71,17 @@ Keep that volume. If you delete it, the server falls back to the token in `.env`
 
 ## Replacing a dead token
 
-A new token in `.env` does nothing while the old one is still on the volume. Remove the volume too:
+A new token in `.env` does nothing while the old one is still on the volume. Remove the old one too:
 
 1. [Generate a new token](#3-generate-the-token) and put it in `.env` as `THREADS_SEED_TOKEN`.
-2. Remove the old one and restart:
+2. Delete the old token file and restart. The rest of the volume holds the local quota log, so keep it.
 
    ```bash
    docker compose down
-   docker volume rm threads-data
+   docker compose run --rm mcp-threads rm -f /data/token.json
    docker compose up -d
    ```
 
 3. Call `whoami` to confirm that it works.
 
-Use the same steps to add a permission to a working token.
+Use the same steps to add a permission to a working token. If you changed `THREADS_GRANTED_SCOPES`, update it before the restart.

@@ -16,7 +16,7 @@ It is a small self-hosted server that uses Meta's official Threads API. It runs 
 
 - **Posting takes two steps.** `create_post` makes a draft that nobody can see. `publish_post` makes it live.
 - **Long text becomes a proper thread.** It splits on paragraphs, then sentences, then words. If a post fails partway through, you get back what went live and what is left.
-- **Limits are checked before anything is sent.** That covers post length (emoji included), links per post, and Meta's own count of your daily quota.
+- **Limits are checked before anything is sent.** That covers post length (emoji included), links per post, and Meta's own count of your daily quota. In a thread, the quota is checked for the whole thread first, and links are checked one post at a time.
 - **One copy of your Threads token.** It stays on the server. Clients only hold a separate password for this server.
 
 If you want something that runs only while a desktop app is open, a stdio Threads server is a simpler fit.
@@ -86,7 +86,7 @@ Start a new session so the client loads the tools, then ask: "Who am I on Thread
 
 A Threads token lasts 60 days, and an expired one cannot be renewed. The server renews it for you, but **only when a tool calls the Threads API during the last 15 days of the token's life**. There is no background timer. If nobody uses the server in that window, the token dies and you have to get a new one.
 
-If you post or read at least once a week, you are covered. If not, schedule a weekly `whoami` call from any MCP client, and point an uptime monitor at `/healthz`, which returns `503` once 14 days or fewer remain. See [Keeping it alive](docs/token.md#keeping-it-alive).
+If you start with a freshly generated token and post or read at least once a week, you are covered. (The server counts 60 days from the day it first sees the token, so an older one can die early.) If not, schedule a weekly `whoami` call from any MCP client, and point an uptime monitor at `/healthz`, which returns `503` once 14 days or fewer remain. See [Keeping it alive](docs/token.md#keeping-it-alive).
 
 ## Tools
 
@@ -104,7 +104,7 @@ If you post or read at least once a week, you are covered. If not, schedule a we
 | `list_posts` | Your recent posts, with links. |
 | `get_replies` | Replies to a post: top level, or the whole conversation. |
 | `get_post_insights` | Views, likes, replies, reposts, quotes and shares for one post. |
-| `get_account_insights` | The same for your account, plus followers and demographics. |
+| `get_account_insights` | Views, likes, replies, reposts, quotes, link clicks, followers and demographics for your account. |
 | **Check** | |
 | `get_publishing_limit` | How much of Meta's daily quota you have used. |
 | `token_status` | Days left on the token. Never shows the token. |
@@ -121,7 +121,7 @@ If you post or read at least once a week, you are covered. If not, schedule a we
 | Alt text | 1000 characters |
 | Daily quota | 250 posts, 1000 replies, 100 deletes, over a rolling 24 hours |
 
-A thread of N posts uses 1 post and N-1 replies. Video, carousels and quote posts are not supported.
+A new thread of N posts uses 1 post and N-1 replies. A thread added under an existing post uses N replies. Video, carousels and quote posts are not supported.
 
 ## More
 
