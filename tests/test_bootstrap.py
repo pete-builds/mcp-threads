@@ -315,6 +315,7 @@ def _run_main_until_paste(monkeypatch, on_browser_open):
     monkeypatch.setattr(bootstrap, "REDIRECT_URI", f"http://127.0.0.1:{bootstrap.PORT}/callback")
     monkeypatch.setattr(bootstrap, "CALLBACK_TIMEOUT", 0.3)
     monkeypatch.setattr(bootstrap, "captured", {})
+    monkeypatch.setattr(bootstrap.CallbackHandler, "accepting", True)
     monkeypatch.setattr(bootstrap.webbrowser, "open", on_browser_open)
     monkeypatch.setattr(bootstrap, "prompt_for_redirect_url", prompt)
     with pytest.raises(ReachedPrompt):
@@ -350,10 +351,45 @@ def test_a_stalled_connection_does_not_block_the_prompt(monkeypatch):
             s.close()
 
 
-def test_a_busy_port_falls_back_to_the_prompt(monkeypatch, capsys):
+def test_a_late_callback_is_not_reported_as_received(monkeypatch):
+    """A connection opened before the timeout outlives the listening socket."""
+    monkeypatch.setattr(bootstrap, "PORT", _free_port())
+    early = []
+
+    def preconnect(_url):
+        early.append(socket.create_connection(("127.0.0.1", bootstrap.PORT), timeout=2))
+
+    _run_main_until_paste(monkeypatch, preconnect)
+    with early[0] as conn:
+        conn.sendall(b"GET /callback?code=A&state=B HTTP/1.0\r\n\r\n")
+        reply = b""
+        while chunk := conn.recv(4096):
+            reply += chunk
+    assert b" 410 " in reply
+    assert b"Paste this page's URL" in reply
+    assert bootstrap.captured == {}
+
+
+def test_a_busy_port_stops_before_the_browser_opens(monkeypatch, capsys):
+    """Whatever holds the port would otherwise receive the authorization code."""
+    opened = []
+    monkeypatch.setenv("THREADS_APP_ID", "1")
+    monkeypatch.setenv("THREADS_APP_SECRET", "fake")
+    monkeypatch.setattr(bootstrap.webbrowser, "open", opened.append)
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
-        monkeypatch.setattr(bootstrap, "PORT", taken.getsockname()[1])
-        _run_main_until_paste(monkeypatch, lambda _url: None)
+        port = taken.getsockname()[1]
+        monkeypatch.setattr(bootstrap, "PORT", port)
+        monkeypatch.setattr(bootstrap, "REDIRECT_URI", f"http://127.0.0.1:{port}/callback")
+        with pytest.raises(SystemExit) as exc:
+            bootstrap.main()
+    assert exc.value.code == 1
+    assert opened == []
     assert "cannot listen on port" in capsys.readouterr().err.lower()
+
+
+@pytest.mark.parametrize("prefix", ["https://example.com/cb?", "?", ""])
+def test_a_question_mark_inside_a_value_does_not_lose_the_code(prefix):
+    result = bootstrap.parse_pasted_redirect(prefix + "code=AQ&state=st&next=/help?login")
+    assert (result["code"], result["state"]) == ("AQ", "st")

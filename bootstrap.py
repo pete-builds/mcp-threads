@@ -128,6 +128,8 @@ captured: dict = {}
 
 
 class CallbackHandler(http.server.BaseHTTPRequestHandler):
+    accepting = True  # False once main() has stopped waiting
+
     def log_message(self, fmt, *args):  # silence the default access log
         pass
 
@@ -140,6 +142,11 @@ class CallbackHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         qs = urllib.parse.parse_qs(parsed.query)
+        if not self.accepting:
+            self.send_response(410)
+            self.end_headers()
+            self.wfile.write(b"Too late to capture. Paste this page's URL into the terminal.")
+            return
         # One update, so the waiting thread never sees a code without its state.
         captured.update({key: qs.get(key, [None])[0] for key in _RESULT_KEYS})
         self.send_response(200)
@@ -198,7 +205,10 @@ def parse_pasted_redirect(text: str) -> dict:
     redirect; it is dropped.
     """
     cleaned = (text or "").strip().strip("'\"").strip().split("#", 1)[0]
-    qs = urllib.parse.parse_qs(cleaned.rpartition("?")[2])
+    head, _, query = cleaned.partition("?")
+    if "=" in head:  # only the query string was pasted, without its "?"
+        query = cleaned
+    qs = urllib.parse.parse_qs(query)
     return {key: qs.get(key, [None])[0] for key in _RESULT_KEYS}
 
 
@@ -337,9 +347,14 @@ def main() -> None:
         try:
             server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), CallbackHandler)
         except OSError as exc:
-            print(f"Cannot listen on port {PORT} ({exc}).", file=sys.stderr)
-        else:
-            threading.Thread(target=server.serve_forever, daemon=True).start()
+            # Going on would send the code to whatever holds the port.
+            print(
+                f"ERROR: cannot listen on port {PORT} ({exc}). Free the port, or set\n"
+                "THREADS_REDIRECT_URI to an HTTPS address you control. Aborting.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
 
     print("Opening browser to the Threads authorization page...")
     print(f"If it does not open automatically, visit:\n  {auth_url}\n")
@@ -351,13 +366,14 @@ def main() -> None:
             f"Waiting up to {int(CALLBACK_TIMEOUT)}s for a redirect to {REDIRECT_URI} ..."
         )
         got_it = wait_for_callback(CALLBACK_TIMEOUT)
+        CallbackHandler.accepting = False
         server.shutdown()
         server.server_close()
         if got_it:
             result = dict(captured)
         else:
             print("No callback arrived before the timeout.", file=sys.stderr)
-    elif not loopback:
+    else:
         print(
             f"Redirect URI {REDIRECT_URI} is not a loopback address, so the local\n"
             "listener cannot catch it. Falling back to a manual paste."
