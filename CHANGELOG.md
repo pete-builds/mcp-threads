@@ -17,6 +17,7 @@ Releases before 0.3.0 predate this file. Their changes are in the git history.
 ### Added
 
 - **The server renews the Threads token by itself.** Renewal used to run only when a tool call reached the Threads API in the last 15 days of the token, so an idle server let the token expire. A timer now renews it 15 days before it expires and tries again every hour if that fails.
+- **`bootstrap.py` no longer needs an HTTPS tunnel.** When the redirect address is not on your own computer, the script asks you to paste the URL the browser landed on. It still checks `state`.
 
 ### Changed
 
