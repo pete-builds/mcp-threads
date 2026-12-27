@@ -32,7 +32,7 @@ def test_a_public_jpeg_or_png_url_passes():
 @pytest.mark.parametrize(
     "url",
     [
-        "/Users/ps959/photo.jpg",
+        "/Users/someone/photo.jpg",
         "file:///tmp/photo.jpg",
         "data:image/png;base64,iVBORw0KGgo=",
     ],
@@ -44,7 +44,7 @@ def test_non_http_urls_are_rejected(url):
 
 @pytest.mark.parametrize(
     "host",
-    ["localhost", "127.0.0.1", "192.168.86.20", "10.0.0.5", "nix1.local", "[::1]"],
+    ["localhost", "127.0.0.1", "192.168.1.20", "10.0.0.5", "server.local", "[::1]"],
 )
 def test_urls_meta_could_never_reach_are_rejected(host):
     with pytest.raises(ThreadsInputError, match="not reachable from the public internet"):
@@ -145,7 +145,7 @@ async def test_a_bad_image_url_never_reaches_the_api(tmp_path):
     route = respx.post(f"{GRAPH}/77/threads")
     seed_volume(tmp_path, SEED, age_days=5)
     mcp, client = build(tmp_path)
-    out = await call(mcp, "create_post", image_url="http://192.168.86.20/x.jpg")
+    out = await call(mcp, "create_post", image_url="http://192.168.1.20/x.jpg")
     assert out["code"] == "INVALID_INPUT"
     assert route.call_count == 0
     await client.close()

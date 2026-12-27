@@ -48,7 +48,7 @@ REPO = Path(__file__).resolve().parent.parent
 TOKEN = "test-token-not-a-secret"
 WRONG_TOKEN = "wrong-token-not-a-secret"
 #: The address a LAN client types, so the Host header is the production one.
-BASE_URL = "http://192.168.86.20:3726"
+BASE_URL = "http://192.168.1.20:3726"
 
 INITIALIZE = {
     "jsonrpc": "2.0",

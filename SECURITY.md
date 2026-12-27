@@ -8,7 +8,7 @@ The latest commit on `main` is the only supported version. Older tags and releas
 
 If you find a security issue, **please do not open a public GitHub issue**.
 
-Email **pstergion@gmail.com** with:
+Use GitHub's private reporting form: [Report a vulnerability](https://github.com/pete-builds/mcp-threads/security/advisories/new). Include:
 
 - A description of the vulnerability
 - Steps to reproduce (or a proof of concept)
