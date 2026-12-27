@@ -1,25 +1,16 @@
 # mcp-threads
 
-**Let Claude, or any MCP client, draft, publish and measure posts on your [Threads](https://www.threads.net) account.**
+An MCP server for Meta's [Threads](https://www.threads.net) API.
 
 [![CI](https://github.com/pete-builds/mcp-threads/actions/workflows/ci.yml/badge.svg)](https://github.com/pete-builds/mcp-threads/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-It is a small self-hosted server that uses Meta's official Threads API. It runs in Docker on a machine you leave on, and your clients connect to it over HTTP. Once it is connected, you can ask for things like:
+It publishes text posts, image posts, replies and multi-post threads to one Threads account. It reads that account's posts, the replies to them, and view and engagement counts. It runs in Docker and MCP clients connect to it over HTTP.
 
-- "Split this draft into a thread and show me the pieces. Don't post it yet."
-- "Which of my last ten posts got the most replies?"
-- "Read the replies to my latest post and draft an answer to each question."
-- "Post this image with alt text."
-
-## Why use this one
-
-- **Posting takes two steps.** `create_post` makes a draft that nobody can see. `publish_post` makes it live.
-- **Long text becomes a proper thread.** It splits on paragraphs, then sentences, then words. If a post fails partway through, you get back what went live and what is left.
-- **Limits are checked before anything is sent.** That covers post length (emoji included), links per post, and Meta's own count of your daily quota. In a thread, the quota is checked for the whole thread first, and links are checked one post at a time.
-- **One copy of your Threads token.** It stays on the server. Clients only hold a separate password for this server.
-
-If you want something that runs only while a desktop app is open, a stdio Threads server is a simpler fit.
+- `create_post` makes an unpublished draft. `publish_post` publishes it.
+- `post_chain` splits text over 500 bytes at paragraph, sentence or word breaks and publishes the pieces as a thread. If one fails, it returns the posts that went out and the text that is left.
+- Post length, link count and Meta's daily quota are checked before a post is sent. In a thread, links are checked one post at a time.
+- The Threads token is stored on the server. Clients connect with a separate bearer token.
 
 ## Quick start
 
