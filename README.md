@@ -75,9 +75,11 @@ Start a new session so the client loads the tools, then ask: "Who am I on Thread
 
 ## Keep the token alive
 
-A Threads token lasts 60 days, and an expired one cannot be renewed. The server renews it for you, but **only when a tool calls the Threads API during the last 15 days of the token's life**. There is no background timer. If nobody uses the server in that window, the token dies and you have to get a new one.
+A Threads token lasts 60 days, and an expired one cannot be renewed. The server renews it 15 days before it expires, whether or not anyone is using the server. If a renewal fails, it tries again every hour.
 
-If you start with a freshly generated token and post or read at least once a week, you are covered. If the server may sit idle, schedule a weekly `whoami` call from any MCP client, and point an uptime monitor at `/healthz`, which returns `503` once 14 days or fewer remain. Always start with a fresh token: the server counts 60 days from the day it first sees one, so an older token can die without a warning. See [Keeping it alive](docs/token.md#keeping-it-alive).
+The server has to be running at some point in those 15 days. If it is off for all of them, the token expires and you have to get a new one. `/healthz` returns `503` once 14 days or fewer remain, so an uptime monitor can warn you that renewal is failing.
+
+Start with a fresh token. The server counts 60 days from the day it first sees one, so an older token can expire before the renewal. See [Keeping it alive](docs/token.md#keeping-it-alive).
 
 ## Tools
 

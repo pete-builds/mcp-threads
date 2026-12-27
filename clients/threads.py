@@ -88,6 +88,12 @@ DEFAULT_GRANTED_SCOPES = (
     "threads_manage_insights",
 )
 
+#: How long the renewal timer sleeps at most. It wakes earlier when a renewal
+#: falls due sooner; the cap only limits drift if the host clock changes.
+RENEWAL_CHECK_SECONDS = 24 * 3600
+#: How long the renewal timer waits after a failed renewal.
+RENEWAL_RETRY_SECONDS = 3600
+
 #: How many container IDs to remember, so a publish knows whether the thing it
 #: is publishing is a reply (separate quota) and whether it needs processing.
 _CONTAINER_MEMORY = 256
@@ -363,6 +369,36 @@ class ThreadsClient:
             if not force and not state.needs_refresh():
                 return state
             return await self._refresh_token(state)
+
+    def _seconds_to_next_renewal_check(self) -> float:
+        """Sleep until the renewal is due, or the retry gap if it is overdue.
+
+        Waking at the due time, not on a fixed daily tick, matters to
+        ``/healthz``: it turns 503 as soon as fewer than 15 days remain, so a
+        late renewal would raise a false alert every cycle.
+        """
+        if self._state is None:
+            return RENEWAL_RETRY_SECONDS
+        until_due = self._state.refresh_due_at() - time.time()
+        if until_due <= 0:
+            return RENEWAL_RETRY_SECONDS
+        return min(until_due, RENEWAL_CHECK_SECONDS)
+
+    async def keep_token_renewed(self) -> None:
+        """Renew the token when it falls due, with no tool call needed.
+
+        Runs for the life of the server. No failure may end it: a renewal that
+        fails is logged and tried again, because the window is 15 days wide.
+        """
+        while True:
+            try:
+                await self.ensure_token()
+            except ThreadsError as exc:
+                log.error("token renewal check failed: %s", exc)
+            except Exception as exc:
+                # Type only: the renewal request carries the token in its URL.
+                log.error("token renewal check failed: %s", type(exc).__name__)
+            await asyncio.sleep(self._seconds_to_next_renewal_check())
 
     # ------------------------------------------------------------------
     # request plumbing
