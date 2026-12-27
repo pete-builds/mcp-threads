@@ -39,15 +39,17 @@ Use the **User Token Generator** on the Threads use case's Settings page:
 
 `bootstrap.py` runs the browser login and prints a 60-day token. Run it on your own computer, not in the container.
 
-Meta rejects plain `http://` redirect addresses, including the script's default of `http://127.0.0.1:8766/callback`. You need an HTTPS tunnel to port 8766 on your computer. Register the tunnel's `/callback` address as a redirect URI in the dashboard, then copy it back from the dashboard exactly, because Meta may add a trailing slash.
+Meta rejects plain `http://` redirect addresses, including the script's default of `http://127.0.0.1:8766/callback`. Use an HTTPS address on a site you control, such as `https://example.com/threads-callback`. The page does not have to exist, but it must not redirect. Register the address as a redirect URI in the dashboard, then copy it back from the dashboard exactly, because Meta may add a trailing slash.
 
 ```bash
 export THREADS_APP_ID=...
 export THREADS_APP_SECRET=...
-export THREADS_REDIRECT_URI=https://<your-tunnel>/callback
+export THREADS_REDIRECT_URI=https://example.com/threads-callback
 export THREADS_SCOPES=threads_basic,threads_content_publish,threads_read_replies,threads_manage_replies,threads_manage_insights
 python3 bootstrap.py
 ```
+
+After you approve the login, the browser lands on that address, often on a 404 page. Copy the whole URL from the address bar and paste it into the script. The code on its own is not enough. Do it promptly, because the code in the URL is short-lived and works once.
 
 Set `THREADS_SCOPES` as shown. The script's default list leaves out insights and includes `threads_delete`. The script does not read `.env`.
 
