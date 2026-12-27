@@ -53,15 +53,18 @@ Set `THREADS_SCOPES` as shown. The script's default list leaves out insights and
 
 ## Keeping it alive
 
+This section describes the HTTP server, which is what Docker runs. [Over stdio](operations.md#running-over-stdio) there is no timer, and only a tool call that reaches the Threads API between day 45 and day 60 renews the token.
+
 Threads has no separate refresh token. The access token renews itself, and each renewal replaces it.
 
-- **Days 0 to 45:** nothing to do.
-- **Days 45 to 60:** the next tool call that reaches the Threads API renews the token and saves the new one. The 60 days start again.
+- **Days 0 to 45:** the server uses the token as it is.
+- **Day 45:** the server renews the token and saves the new one. The 60 days start again. No tool call is needed.
+- **If renewal fails:** the server logs `token renewal check failed` and tries again every hour. A tool call that reaches the Threads API also tries.
 - **After day 60:** the token is dead. No API call can bring it back.
 
-There is no background timer, so an idle server does not renew anything. `token_status`, `preview_chain` and `/healthz` do not reach the Threads API, so they do not count. `whoami` does, and it changes nothing on your account, which makes it a good weekly scheduled call.
+The server must be running at some point between day 45 and day 60. If it was off on day 45, it renews when it starts.
 
-Watch `/healthz` as well. It returns `503` once 14 days or fewer remain, which leaves you two weeks to call `whoami`. See [Monitoring](operations.md#monitoring).
+Watch `/healthz` as well. It returns `503` once 14 days or fewer remain, which means that renewal is not working and you have about two weeks to fix it. See [Monitoring](operations.md#monitoring).
 
 ## Where it is stored
 

@@ -88,6 +88,12 @@ DEFAULT_GRANTED_SCOPES = (
     "threads_manage_insights",
 )
 
+#: How long the renewal timer sleeps at most. It wakes earlier when a renewal
+#: falls due sooner; the cap only limits drift if the host clock changes.
+RENEWAL_CHECK_SECONDS = 24 * 3600
+#: How long the renewal timer waits after a failed renewal.
+RENEWAL_RETRY_SECONDS = 3600
+
 #: How many container IDs to remember, so a publish knows whether the thing it
 #: is publishing is a reply (separate quota) and whether it needs processing.
 _CONTAINER_MEMORY = 256
@@ -193,6 +199,7 @@ class ThreadsClient:
 
         self._state: TokenState | None = None
         self._token_lock = asyncio.Lock()
+        self._renewal: asyncio.Task | None = None
         self._user_id: str | None = None
         self._username: str | None = None
         self._containers: dict[str, dict] = {}
@@ -206,8 +213,19 @@ class ThreadsClient:
             headers={"User-Agent": "mcp-threads/0.1.0"},
         )
 
+    def start_renewal(self) -> None:
+        """Start the renewal timer. :meth:`close` stops it."""
+        self._renewal = asyncio.create_task(self.keep_token_renewed(), name="token-renewal")
+
     async def close(self) -> None:
-        await self._client.aclose()
+        # Taking the lock lets a renewal in flight finish and save. Cancelling
+        # it could drop the new token after Meta had replaced the old one.
+        async with self._token_lock:
+            if self._renewal is not None:
+                self._renewal.cancel()
+                await asyncio.gather(self._renewal, return_exceptions=True)
+                self._renewal = None
+            await self._client.aclose()
 
     # ------------------------------------------------------------------
     # token lifecycle
@@ -328,13 +346,16 @@ class ThreadsClient:
         )
         return new_state
 
-    async def ensure_token(self, force: bool = False) -> TokenState:
+    async def ensure_token(self, rejected_token: str | None = None) -> TokenState:
         """Return a usable token, refreshing proactively at day 45.
 
         Guarded by an ``asyncio.Lock`` with a double-check inside the lock so
         concurrent tool calls cannot both fire a refresh. That matters more
         here than for Spotify: each Threads refresh *replaces* the credential,
         so a double refresh would race two different tokens into the store.
+
+        ``rejected_token`` is a token Threads just answered with 401. It forces
+        a refresh, unless another task has already replaced that token.
         """
         state = self._state or self.load_state()
         if state is None:
@@ -342,7 +363,7 @@ class ThreadsClient:
                 "No Threads credential available. The data volume is empty and "
                 "THREADS_SEED_TOKEN is unset. Run bootstrap.py locally and seed it."
             )
-        if not force and not state.needs_refresh():
+        if rejected_token is None and not state.needs_refresh():
             if state.is_expired():
                 raise ThreadsAuthError(
                     "Threads token expired and can no longer be refreshed. "
@@ -360,9 +381,39 @@ class ThreadsClient:
                     "Threads token expired and can no longer be refreshed. "
                     "Re-run bootstrap.py and re-seed THREADS_SEED_TOKEN."
                 )
-            if not force and not state.needs_refresh():
+            if state.access_token != rejected_token and not state.needs_refresh():
                 return state
             return await self._refresh_token(state)
+
+    def _seconds_to_next_renewal_check(self) -> float:
+        """Sleep until the renewal is due, or the retry gap if it is overdue.
+
+        Waking at the due time, not on a fixed daily tick, matters to
+        ``/healthz``: it turns 503 as soon as fewer than 15 days remain, so a
+        late renewal would raise a false alert every cycle.
+        """
+        if self._state is None:
+            return RENEWAL_RETRY_SECONDS
+        until_due = self._state.refresh_due_at() - time.time()
+        if not until_due > 0:  # also true for NaN, which json accepts
+            return RENEWAL_RETRY_SECONDS
+        return min(until_due, RENEWAL_CHECK_SECONDS)
+
+    async def keep_token_renewed(self) -> None:
+        """Renew the token when it falls due, with no tool call needed.
+
+        Runs for the life of the server. No failure may end it: a renewal that
+        fails is logged and tried again, because the window is 15 days wide.
+        """
+        while True:
+            try:
+                await self.ensure_token()
+            except ThreadsError as exc:
+                log.error("token renewal check failed: %s", exc)
+            except Exception as exc:
+                # Type only: the renewal request carries the token in its URL.
+                log.error("token renewal check failed: %s", type(exc).__name__)
+            await asyncio.sleep(self._seconds_to_next_renewal_check())
 
     # ------------------------------------------------------------------
     # request plumbing
@@ -397,7 +448,7 @@ class ThreadsClient:
 
             if resp.status_code == 401 and attempt == 0:
                 log.warning("Threads API returned 401; forcing a token refresh and retrying")
-                state = await self.ensure_token(force=True)
+                state = await self.ensure_token(rejected_token=state.access_token)
                 continue
 
             if resp.status_code == 429:

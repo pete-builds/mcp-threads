@@ -14,6 +14,10 @@ Releases before 0.3.0 predate this file. Their changes are in the git history.
 
 - **There is no setting that runs HTTP open.** `MCP_AUTH_REQUIRED=false` used to be the default and meant "serve without a token". It no longer opens HTTP: with it set and no token, the server refuses with `Refusing to start streamable-http with no auth provider`.
 
+### Added
+
+- **The server renews the Threads token by itself.** Renewal used to run only when a tool call reached the Threads API in the last 15 days of the token, so an idle server let the token expire. A timer now renews it 15 days before it expires and tries again every hour if that fails.
+
 ### Changed
 
 - pete-mcp-core moves from `15d2106` to `18f2261`, which is where the fail-closed behaviour comes from. The same pin makes the shared library install an idle-session timeout on the HTTP transport; this server already set one of 1800 seconds itself, and that is unchanged.

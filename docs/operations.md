@@ -101,6 +101,8 @@ THREADS_APP_ID=... THREADS_APP_SECRET=... THREADS_SEED_TOKEN=... \
   THREADS_DATA_DIR=./data MCP_TRANSPORT=stdio .venv/bin/python server.py
 ```
 
+The renewal timer runs only over HTTP. Over stdio, the token is renewed when a tool call reaches the Threads API in its last 15 days.
+
 ## Updating dependencies
 
 `requirements.lock` is pinned by hash. After you edit `requirements.in`, regenerate it. Keep `--universal`, or a lockfile made on macOS will break the Linux build.

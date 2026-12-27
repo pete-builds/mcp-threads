@@ -150,6 +150,11 @@ client.log_startup_status()
 
 @asynccontextmanager
 async def lifespan(_app):
+    # FastMCP enters this once per process, not once per client session. HTTP
+    # only: several stdio processes can share one token store, and each would
+    # try to renew the same token at the same moment.
+    if settings.transport == "streamable-http":
+        client.start_renewal()
     try:
         yield
     finally:
