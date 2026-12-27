@@ -126,8 +126,9 @@ async def test_shutdown_waits_for_a_renewal_in_flight(tmp_path):
     seed_volume(tmp_path, SEED, age_days=46)
     client = make_client(tmp_path, seed=None)
     client.start_renewal()
-    await requested.wait()
-    await client.close()
+    async with asyncio.timeout(5):
+        await requested.wait()
+        await client.close()
     assert stored_token(tmp_path) == REFRESHED
 
 
@@ -151,7 +152,10 @@ async def test_401_on_a_token_already_replaced_uses_the_new_one(tmp_path):
     await client.close()
 
 
-async def test_a_non_finite_expiry_reads_as_corrupt(tmp_path):
-    path = tmp_path / "token.json"
-    path.write_text('{"access_token": "THQx", "expires_at": NaN}', encoding="utf-8")
-    assert TokenStore(path).load() is None
+async def test_a_non_finite_expiry_does_not_end_the_timer(tmp_path):
+    """json accepts NaN, and asyncio.sleep(NaN) raises."""
+    seed_volume(tmp_path, SEED, age_days=float("nan"))
+    client = make_client(tmp_path, seed=None)
+    client.load_state()
+    assert client._seconds_to_next_renewal_check() == threads.RENEWAL_RETRY_SECONDS
+    await client.close()

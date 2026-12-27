@@ -53,6 +53,8 @@ Set `THREADS_SCOPES` as shown. The script's default list leaves out insights and
 
 ## Keeping it alive
 
+This section describes the HTTP server, which is what Docker runs. [Over stdio](operations.md#running-over-stdio) there is no timer, and only a tool call that reaches the Threads API between day 45 and day 60 renews the token.
+
 Threads has no separate refresh token. The access token renews itself, and each renewal replaces it.
 
 - **Days 0 to 45:** the server uses the token as it is.

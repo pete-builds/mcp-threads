@@ -395,7 +395,7 @@ class ThreadsClient:
         if self._state is None:
             return RENEWAL_RETRY_SECONDS
         until_due = self._state.refresh_due_at() - time.time()
-        if until_due <= 0:
+        if not until_due > 0:  # also true for NaN, which json accepts
             return RENEWAL_RETRY_SECONDS
         return min(until_due, RENEWAL_CHECK_SECONDS)
 

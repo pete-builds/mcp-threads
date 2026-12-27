@@ -75,7 +75,7 @@ Start a new session so the client loads the tools, then ask: "Who am I on Thread
 
 ## Keep the token alive
 
-A Threads token lasts 60 days, and an expired one cannot be renewed. The server renews it 15 days before it expires, whether or not anyone is using the server. If a renewal fails, it tries again every hour.
+A Threads token lasts 60 days, and an expired one cannot be renewed. The Docker server renews it 15 days before it expires, whether or not anyone is using it. If a renewal fails, it tries again every hour.
 
 The server has to be running at some point in those 15 days. If it is off for all of them, the token expires and you have to get a new one. `/healthz` returns `503` once 14 days or fewer remain, so an uptime monitor can warn you that renewal is failing.
 
