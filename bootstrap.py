@@ -259,7 +259,7 @@ def main() -> None:
     expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
 
     print("\n" + "=" * 68)
-    print("SUCCESS. Seed this into .env on nix1 as THREADS_SEED_TOKEN:")
+    print("SUCCESS. Seed this into the server's .env as THREADS_SEED_TOKEN:")
     print("=" * 68)
     print(long_token)
     print("=" * 68)

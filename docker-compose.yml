@@ -19,8 +19,8 @@ services:
     # build: .
     container_name: mcp-threads
     restart: unless-stopped
-    # Host networking: the nix1 Docker bridge IP pool is exhausted. On any
-    # other host, drop this and use `ports: ["3726:3726"]` instead.
+    # Host networking: the host this was written for has no free Docker bridge
+    # IPs. On any other host, drop this and use `ports: ["3726:3726"]` instead.
     network_mode: host
     # .env must hold MCP_AUTH_TOKEN before this image starts. From 0.3.0 the
     # server refuses to start on HTTP without a bearer token: the container

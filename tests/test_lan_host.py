@@ -1,6 +1,6 @@
 """The server must answer a LAN client, not only loopback.
 
-Clients reach this server at http://192.168.86.20:<port>/mcp, so every request
+Clients reach this server at http://192.168.1.20:<port>/mcp, so every request
 carries a non-loopback ``Host`` header. MCP SDK 2 servers default to binding
 ``127.0.0.1`` and arm DNS-rebinding protection for a loopback bind, which
 answers **421 Misdirected Request** to every LAN client while unit tests and a
@@ -13,9 +13,9 @@ Each boot runs ``server.main()`` in a fresh interpreter with uvicorn's
 ``Server.serve`` replaced by a recorder. That captures the exact ASGI app and
 bind host ``run_server`` hands uvicorn, without opening a socket. The app is
 then driven the two ways uvicorn presents a LAN client: connected straight to
-the LAN interface (``scope["server"]`` is 192.168.86.20), and through Docker's
+the LAN interface (``scope["server"]`` is 192.168.1.20), and through Docker's
 published port, where the container sees its own bridge address while the
-``Host`` header still says 192.168.86.20. The second is how nix1 runs it, and
+``Host`` header still says 192.168.1.20. The second is the published-port setup, and
 it is the case FastMCP's guard rejects, because the guard only trusts a Host
 that matches the address the socket accepted on. A subprocess keeps
 ``run_server``'s ``os.environ`` writes and the lifespan's ``client.close()``
@@ -41,7 +41,7 @@ from pathlib import Path
 
 import pytest
 
-LAN_IP = "192.168.86.20"
+LAN_IP = "192.168.1.20"
 # What the container sees as its own address behind a published port
 # (`ports: ["<port>:<port>"]`); host networking is the "direct" path.
 BRIDGE_IP = "172.17.0.2"
