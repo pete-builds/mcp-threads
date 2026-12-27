@@ -359,7 +359,13 @@ def test_a_late_callback_is_not_reported_as_received(monkeypatch):
     def preconnect(_url):
         early.append(socket.create_connection(("127.0.0.1", bootstrap.PORT), timeout=2))
 
-    _run_main_until_paste(monkeypatch, preconnect)
+    # On a regression main() never returns, so close the socket to free it.
+    release = threading.Timer(5, lambda: [s.close() for s in early])
+    release.start()
+    try:
+        _run_main_until_paste(monkeypatch, preconnect)
+    finally:
+        release.cancel()
     with early[0] as conn:
         conn.sendall(b"GET /callback?code=A&state=B HTTP/1.0\r\n\r\n")
         reply = b""
@@ -376,11 +382,12 @@ def test_a_busy_port_stops_before_the_browser_opens(monkeypatch, capsys):
     monkeypatch.setenv("THREADS_APP_ID", "1")
     monkeypatch.setenv("THREADS_APP_SECRET", "fake")
     monkeypatch.setattr(bootstrap.webbrowser, "open", opened.append)
+    monkeypatch.setattr(bootstrap, "CALLBACK_TIMEOUT", 0.3)
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         port = taken.getsockname()[1]
-        monkeypatch.setattr(bootstrap, "PORT", port)
+        # PORT stays at its default: the redirect address decides what to bind.
         monkeypatch.setattr(bootstrap, "REDIRECT_URI", f"http://127.0.0.1:{port}/callback")
         with pytest.raises(SystemExit) as exc:
             bootstrap.main()
@@ -389,7 +396,33 @@ def test_a_busy_port_stops_before_the_browser_opens(monkeypatch, capsys):
     assert "cannot listen on port" in capsys.readouterr().err.lower()
 
 
-@pytest.mark.parametrize("prefix", ["https://example.com/cb?", "?", ""])
+@pytest.mark.parametrize("prefix", ["https://example.com/cb?", "https://example.com/t=1/cb?", "?", ""])
 def test_a_question_mark_inside_a_value_does_not_lose_the_code(prefix):
     result = bootstrap.parse_pasted_redirect(prefix + "code=AQ&state=st&next=/help?login")
     assert (result["code"], result["state"]) == ("AQ", "st")
+
+
+def test_a_callback_that_lands_as_the_wait_ends_is_used(monkeypatch):
+    port = _free_port()
+    monkeypatch.setenv("THREADS_APP_ID", "1")
+    monkeypatch.setenv("THREADS_APP_SECRET", "fake")
+    monkeypatch.setattr(bootstrap, "REDIRECT_URI", f"http://127.0.0.1:{port}/callback")
+    monkeypatch.setattr(bootstrap, "captured", {})
+    monkeypatch.setattr(bootstrap.CallbackHandler, "accepting", True)
+    monkeypatch.setattr(bootstrap.webbrowser, "open", lambda _url: None)
+
+    def times_out_just_as_it_lands(_timeout):
+        bootstrap.captured.update(code="A", state="B")
+        return False
+
+    seen = {}
+
+    def resolve(result, _state):
+        seen.update(result)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(bootstrap, "wait_for_callback", times_out_just_as_it_lands)
+    monkeypatch.setattr(bootstrap, "resolve_authorization", resolve)
+    with pytest.raises(SystemExit):
+        bootstrap.main()
+    assert seen == {"code": "A", "state": "B"}

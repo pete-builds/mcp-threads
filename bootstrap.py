@@ -206,7 +206,7 @@ def parse_pasted_redirect(text: str) -> dict:
     """
     cleaned = (text or "").strip().strip("'\"").strip().split("#", 1)[0]
     head, _, query = cleaned.partition("?")
-    if "=" in head:  # only the query string was pasted, without its "?"
+    if "=" in head and "://" not in head:  # only the query string was pasted, without its "?"
         query = cleaned
     qs = urllib.parse.parse_qs(query)
     return {key: qs.get(key, [None])[0] for key in _RESULT_KEYS}
@@ -343,13 +343,14 @@ def main() -> None:
     loopback = is_loopback_redirect(REDIRECT_URI)
     server = None
     if loopback:
+        port = urllib.parse.urlparse(REDIRECT_URI).port or 80
         # Threading, so a stalled browser connection cannot block shutdown().
         try:
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), CallbackHandler)
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", port), CallbackHandler)
         except OSError as exc:
             # Going on would send the code to whatever holds the port.
             print(
-                f"ERROR: cannot listen on port {PORT} ({exc}). Free the port, or set\n"
+                f"ERROR: cannot listen on port {port} ({exc}). Free the port, or set\n"
                 "THREADS_REDIRECT_URI to an HTTPS address you control. Aborting.",
                 file=sys.stderr,
             )
@@ -365,11 +366,12 @@ def main() -> None:
         print(
             f"Waiting up to {int(CALLBACK_TIMEOUT)}s for a redirect to {REDIRECT_URI} ..."
         )
-        got_it = wait_for_callback(CALLBACK_TIMEOUT)
+        wait_for_callback(CALLBACK_TIMEOUT)
         CallbackHandler.accepting = False
         server.shutdown()
         server.server_close()
-        if got_it:
+        # Not the wait's return value: a callback can land as the wait ends.
+        if captured:
             result = dict(captured)
         else:
             print("No callback arrived before the timeout.", file=sys.stderr)
