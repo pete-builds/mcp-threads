@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 import os
 import stat
 import tempfile
@@ -113,6 +114,8 @@ class TokenStore:
             return None
         try:
             data = json.loads(raw)
+            if not math.isfinite(float(data["expires_at"])):  # json accepts NaN
+                raise ValueError("expires_at is not a finite number")
             return TokenState(
                 access_token=data["access_token"],
                 expires_at=float(data["expires_at"]),

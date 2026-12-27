@@ -199,6 +199,7 @@ class ThreadsClient:
 
         self._state: TokenState | None = None
         self._token_lock = asyncio.Lock()
+        self._renewal: asyncio.Task | None = None
         self._user_id: str | None = None
         self._username: str | None = None
         self._containers: dict[str, dict] = {}
@@ -212,8 +213,19 @@ class ThreadsClient:
             headers={"User-Agent": "mcp-threads/0.1.0"},
         )
 
+    def start_renewal(self) -> None:
+        """Start the renewal timer. :meth:`close` stops it."""
+        self._renewal = asyncio.create_task(self.keep_token_renewed(), name="token-renewal")
+
     async def close(self) -> None:
-        await self._client.aclose()
+        # Taking the lock lets a renewal in flight finish and save. Cancelling
+        # it could drop the new token after Meta had replaced the old one.
+        async with self._token_lock:
+            if self._renewal is not None:
+                self._renewal.cancel()
+                await asyncio.gather(self._renewal, return_exceptions=True)
+                self._renewal = None
+            await self._client.aclose()
 
     # ------------------------------------------------------------------
     # token lifecycle
@@ -334,13 +346,16 @@ class ThreadsClient:
         )
         return new_state
 
-    async def ensure_token(self, force: bool = False) -> TokenState:
+    async def ensure_token(self, rejected_token: str | None = None) -> TokenState:
         """Return a usable token, refreshing proactively at day 45.
 
         Guarded by an ``asyncio.Lock`` with a double-check inside the lock so
         concurrent tool calls cannot both fire a refresh. That matters more
         here than for Spotify: each Threads refresh *replaces* the credential,
         so a double refresh would race two different tokens into the store.
+
+        ``rejected_token`` is a token Threads just answered with 401. It forces
+        a refresh, unless another task has already replaced that token.
         """
         state = self._state or self.load_state()
         if state is None:
@@ -348,7 +363,7 @@ class ThreadsClient:
                 "No Threads credential available. The data volume is empty and "
                 "THREADS_SEED_TOKEN is unset. Run bootstrap.py locally and seed it."
             )
-        if not force and not state.needs_refresh():
+        if rejected_token is None and not state.needs_refresh():
             if state.is_expired():
                 raise ThreadsAuthError(
                     "Threads token expired and can no longer be refreshed. "
@@ -366,7 +381,7 @@ class ThreadsClient:
                     "Threads token expired and can no longer be refreshed. "
                     "Re-run bootstrap.py and re-seed THREADS_SEED_TOKEN."
                 )
-            if not force and not state.needs_refresh():
+            if state.access_token != rejected_token and not state.needs_refresh():
                 return state
             return await self._refresh_token(state)
 
@@ -433,7 +448,7 @@ class ThreadsClient:
 
             if resp.status_code == 401 and attempt == 0:
                 log.warning("Threads API returned 401; forcing a token refresh and retrying")
-                state = await self.ensure_token(force=True)
+                state = await self.ensure_token(rejected_token=state.access_token)
                 continue
 
             if resp.status_code == 429:

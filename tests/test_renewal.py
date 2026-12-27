@@ -16,7 +16,7 @@ import respx
 from clients import threads
 from clients.tokenstore import LONG_LIVED_TTL_SECONDS, TokenStore
 from tests.test_auth_required import TOKEN, load_server, serving  # noqa: F401
-from tests.test_client import AUTH, DAY, REFRESHED, SEED, make_client, seed_volume
+from tests.test_client import AUTH, DAY, GRAPH, REFRESHED, SEED, make_client, seed_volume
 
 RENEWED = httpx.Response(
     200, json={"access_token": REFRESHED, "expires_in": LONG_LIVED_TTL_SECONDS}
@@ -103,3 +103,55 @@ async def test_no_token_waits_and_does_not_spin(tmp_path):
     client = make_client(tmp_path, seed=None)
     assert client._seconds_to_next_renewal_check() == threads.RENEWAL_RETRY_SECONDS
     await client.close()
+
+
+async def test_stdio_does_not_start_the_timer(load_server):  # noqa: F811
+    """Several stdio processes can share one store and would renew it at once."""
+    server = load_server(MCP_TRANSPORT="stdio", THREADS_SEED_TOKEN=SEED)
+    async with server.lifespan(server.mcp):
+        assert server.client._renewal is None
+
+
+@respx.mock
+async def test_shutdown_waits_for_a_renewal_in_flight(tmp_path):
+    """Meta has replaced the token but the reply is still on its way."""
+    requested = asyncio.Event()
+
+    async def slow_reply(_request):
+        requested.set()
+        await asyncio.sleep(0.05)
+        return RENEWED
+
+    respx.get(f"{AUTH}/refresh_access_token").mock(side_effect=slow_reply)
+    seed_volume(tmp_path, SEED, age_days=46)
+    client = make_client(tmp_path, seed=None)
+    client.start_renewal()
+    await requested.wait()
+    await client.close()
+    assert stored_token(tmp_path) == REFRESHED
+
+
+@respx.mock
+async def test_401_on_a_token_already_replaced_uses_the_new_one(tmp_path):
+    """The timer replaces the token while a tool call holds the old one."""
+    refresh = respx.get(f"{AUTH}/refresh_access_token").mock(return_value=RENEWED)
+    seed_volume(tmp_path, SEED, age_days=10)
+    client = make_client(tmp_path, seed=None)
+
+    async def me(request):
+        if request.url.params["access_token"] == SEED:
+            if refresh.call_count == 0:
+                await client._refresh_token(client._state)
+            return httpx.Response(401)
+        return httpx.Response(200, json={"id": "77"})
+
+    respx.get(f"{GRAPH}/me").mock(side_effect=me)
+    assert (await client.get_profile())["id"] == "77"
+    assert refresh.call_count == 1, "refreshed the token that had just been issued"
+    await client.close()
+
+
+async def test_a_non_finite_expiry_reads_as_corrupt(tmp_path):
+    path = tmp_path / "token.json"
+    path.write_text('{"access_token": "THQx", "expires_at": NaN}', encoding="utf-8")
+    assert TokenStore(path).load() is None
