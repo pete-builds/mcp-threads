@@ -76,7 +76,7 @@ Every tool returns a JSON string in one of two shapes:
 
 If `post_chain` fails partway, it returns `data` with `"complete": false`, the posts that are already live, `remaining_text`, and `resume_reply_to_id`. To finish the thread, call `post_chain` again with `text` set to `remaining_text` and `reply_to_id` set to `resume_reply_to_id`.
 
-**If the error was a timeout or a lost connection, check your timeline first.** The failed post may have gone live anyway, and it is still in `remaining_text`. If it did, remove it from the text and reply to that post instead, or you will publish it twice.
+**If the error was a timeout or a lost connection, or you got an `INTERNAL` error with no `data`, check your timeline first.** The failed post may have gone live anyway, and it is still in `remaining_text`. Find the last post that is live, then send only the text after it, with `reply_to_id` set to that post. Sending the whole text again publishes it twice.
 
 `get_publishing_limit` reports a `source`. `api` is Meta's own count. Anything else means that Meta's count was not fully available and the server used its local log, which misses posts made in the Threads app.
 

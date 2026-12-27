@@ -74,7 +74,7 @@ Keep that volume. If you delete it, the server falls back to the token in `.env`
 A new token in `.env` does nothing while the old one is still on the volume. Remove the old one too:
 
 1. [Generate a new token](#3-generate-the-token) and put it in `.env` as `THREADS_SEED_TOKEN`.
-2. Delete the old token file and restart. The rest of the volume holds the local quota log, so keep it.
+2. Delete the old token file and restart. The rest of the volume holds the local quota log, so keep it. If you changed `THREADS_DATA_DIR`, use that path instead of `/data`.
 
    ```bash
    docker compose down
@@ -84,4 +84,4 @@ A new token in `.env` does nothing while the old one is still on the volume. Rem
 
 3. Call `whoami` to confirm that it works.
 
-Use the same steps to add a permission to a working token. If you changed `THREADS_GRANTED_SCOPES`, update it before the restart.
+Use the same steps to add a permission to a working token. If the new permission is `threads_delete`, or you have set `THREADS_GRANTED_SCOPES` yourself, also list every permission the token now has in `THREADS_GRANTED_SCOPES` before the restart. Otherwise the server still refuses the call.
