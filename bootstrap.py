@@ -15,9 +15,7 @@ Usage::
     export THREADS_APP_SECRET=...    # App settings > Basic > Threads App secret
     python bootstrap.py
 
-This script does **not** load ``.env``. It reads ``os.getenv`` directly, so
-``source .env`` (or export the three vars) before running it, or it exits at
-the first check with "set THREADS_APP_ID and THREADS_APP_SECRET in env".
+This script does **not** load ``.env``. Export the variables as shown.
 
 Prerequisite: the Threads app must have this exact redirect URI registered::
 
@@ -44,8 +42,7 @@ keeps ``?code=...&state=...``. Then::
 
 With a loopback ``THREADS_REDIRECT_URI`` the local listener is tried first. The
 pasted URL's ``state`` must match the value this run generated, exactly as for
-the listener; a mismatch aborts non-zero. A bare code is accepted, with a
-warning that ``state`` could not be verified.
+the listener, so a bare code without its ``state`` is refused.
 
 Scopes requested (override with ``THREADS_SCOPES``): ``threads_basic``,
 ``threads_content_publish``, ``threads_read_replies``,
@@ -143,11 +140,8 @@ class CallbackHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         qs = urllib.parse.parse_qs(parsed.query)
-        captured["code"] = qs.get("code", [None])[0]
-        captured["state"] = qs.get("state", [None])[0]
-        captured["error"] = qs.get("error", [None])[0]
-        captured["error_description"] = qs.get("error_description", [None])[0]
-        captured["error_reason"] = qs.get("error_reason", [None])[0]
+        # One update, so the waiting thread never sees a code without its state.
+        captured.update({key: qs.get(key, [None])[0] for key in _RESULT_KEYS})
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -197,40 +191,15 @@ def is_loopback_redirect(uri: str) -> bool:
 
 
 def parse_pasted_redirect(text: str) -> dict:
-    """Parse a pasted redirect URL (or bare code) into the ``captured`` shape.
+    """Parse a pasted redirect URL, or just its query string.
 
-    Accepts three spellings, because people copy out of an address bar:
-
-    * a full URL: ``https://host/threads-callback?code=...&state=...``
-    * a bare query string: ``code=...&state=...``
-    * a bare authorization code with no ``=`` in it at all
-
-    The bare-code form sets ``bare_code`` so the caller can say out loud that
-    the CSRF ``state`` could not be checked. Meta appends a ``#_`` fragment to
-    the redirect; it is stripped rather than treated as part of the code.
+    The result has the same shape as ``captured``. Input with no OAuth
+    parameters gives all ``None``. Meta appends a ``#_`` fragment to the
+    redirect; it is dropped.
     """
-    out: dict = dict.fromkeys(_RESULT_KEYS)
-    out["bare_code"] = False
-
-    cleaned = (text or "").strip().strip("'\"").strip()
-    if not cleaned:
-        return out
-
-    parsed = urllib.parse.urlparse(cleaned)
-    query = parsed.query
-    if not query:
-        head = cleaned.split("#", 1)[0].lstrip("?")
-        if "=" not in head:
-            # Bare authorization code. No state to compare against.
-            out["code"] = head or None
-            out["bare_code"] = out["code"] is not None
-            return out
-        query = head
-
-    qs = urllib.parse.parse_qs(query)
-    for key in _RESULT_KEYS:
-        out[key] = qs.get(key, [None])[0]
-    return out
+    cleaned = (text or "").strip().strip("'\"").strip().split("#", 1)[0]
+    qs = urllib.parse.parse_qs(cleaned.rpartition("?")[2])
+    return {key: qs.get(key, [None])[0] for key in _RESULT_KEYS}
 
 
 def wait_for_callback(timeout: float, sink: dict | None = None) -> bool:
@@ -254,11 +223,10 @@ def prompt_for_redirect_url(read_line=input) -> dict:
         "It looks like:\n"
         f"  {REDIRECT_URI}?code=AQ...&state=...\n"
         "The page itself may be a 404. That is fine: only the query string\n"
-        "in the address bar matters. A bare code also works, but then\n"
-        "the CSRF `state` cannot be verified.\n"
+        "in the address bar matters.\n"
     )
     try:
-        raw = read_line("Redirect URL (or code): ")
+        raw = read_line("Redirect URL: ")
     except (EOFError, KeyboardInterrupt):
         print("\nERROR: no input; aborting.", file=sys.stderr)
         sys.exit(1)
@@ -270,8 +238,7 @@ def resolve_authorization(result: dict, expected_state: str) -> str:
 
     Applies identically to a listener capture and to a pasted URL: an
     ``error`` param aborts with the scope hint where relevant, and ``state``
-    must match the value this run generated. The only relaxation is the
-    bare-code paste, which carries no state and says so.
+    must match the value this run generated.
     """
     if result.get("error"):
         detail = result.get("error_description") or result.get("error_reason") or ""
@@ -283,19 +250,13 @@ def resolve_authorization(result: dict, expected_state: str) -> str:
     code = result.get("code")
     if not code:
         print(
-            "ERROR: no authorization code found in that input. Aborting.",
+            "ERROR: no authorization code found. Paste the whole URL, including\n"
+            "everything after the `?`. Aborting.",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    if result.get("bare_code"):
-        print(
-            "WARNING: that was a bare code, not the full redirect URL, so the\n"
-            "CSRF `state` value could NOT be verified. Continuing. If you did not\n"
-            "just initiate this authorization yourself, stop and re-run.",
-            file=sys.stderr,
-        )
-    elif result.get("state") != expected_state:
+    if result.get("state") != expected_state:
         print("ERROR: state mismatch; possible CSRF. Aborting.", file=sys.stderr)
         sys.exit(1)
 
@@ -372,25 +333,31 @@ def main() -> None:
     loopback = is_loopback_redirect(REDIRECT_URI)
     server = None
     if loopback:
-        server = http.server.HTTPServer(("127.0.0.1", PORT), CallbackHandler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        # Threading, so a stalled browser connection cannot block shutdown().
+        try:
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), CallbackHandler)
+        except OSError as exc:
+            print(f"Cannot listen on port {PORT} ({exc}).", file=sys.stderr)
+        else:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
 
     print("Opening browser to the Threads authorization page...")
     print(f"If it does not open automatically, visit:\n  {auth_url}\n")
     webbrowser.open(auth_url)
 
     result: dict | None = None
-    if loopback:
+    if server is not None:
         print(
             f"Waiting up to {int(CALLBACK_TIMEOUT)}s for a redirect to {REDIRECT_URI} ..."
         )
         got_it = wait_for_callback(CALLBACK_TIMEOUT)
         server.shutdown()
+        server.server_close()
         if got_it:
             result = dict(captured)
         else:
             print("No callback arrived before the timeout.", file=sys.stderr)
-    else:
+    elif not loopback:
         print(
             f"Redirect URI {REDIRECT_URI} is not a loopback address, so the local\n"
             "listener cannot catch it. Falling back to a manual paste."

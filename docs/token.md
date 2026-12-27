@@ -49,7 +49,7 @@ export THREADS_SCOPES=threads_basic,threads_content_publish,threads_read_replies
 python3 bootstrap.py
 ```
 
-After you approve the login, the browser lands on that address, often on a 404 page. Copy the whole URL from the address bar and paste it into the script. Do it promptly, because the code in the URL is short-lived and works once.
+After you approve the login, the browser lands on that address, often on a 404 page. Copy the whole URL from the address bar and paste it into the script. The code on its own is not enough. Do it promptly, because the code in the URL is short-lived and works once.
 
 Set `THREADS_SCOPES` as shown. The script's default list leaves out insights and includes `threads_delete`. The script does not read `.env`.
 

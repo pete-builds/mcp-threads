@@ -7,6 +7,9 @@ so a missing scope means redoing the whole browser flow.
 
 from __future__ import annotations
 
+import socket
+import threading
+import time
 import urllib.parse
 
 import pytest
@@ -167,7 +170,6 @@ def test_full_url_paste_yields_code_and_state():
     )
     assert result["code"] == "AQBx-123"
     assert result["state"] == "st-abc"
-    assert result["bare_code"] is False
     assert result["error"] is None
     # And it flows straight into the existing exchange path.
     assert bootstrap.resolve_authorization(result, "st-abc") == "AQBx-123"
@@ -181,18 +183,26 @@ def test_full_url_paste_survives_surrounding_whitespace_and_quotes():
     assert result["state"] == "st-abc"
 
 
-def test_bare_code_paste_is_accepted_but_flagged_as_unverified(capsys):
-    result = bootstrap.parse_pasted_redirect("AQBx-123#_")
-    assert result["code"] == "AQBx-123"
-    assert result["state"] is None
-    assert result["bare_code"] is True
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        "AQBx-123#_",  # the code alone carries no state, so it could be anyone's login
+        "https://example.com/threads-callback",  # the site dropped the query
+    ],
+)
+def test_a_paste_without_oauth_parameters_is_refused(pasted, capsys):
+    result = bootstrap.parse_pasted_redirect(pasted)
+    with pytest.raises(SystemExit) as exc:
+        bootstrap.resolve_authorization(result, "st-abc")
+    assert exc.value.code == 1
+    assert "no authorization code" in capsys.readouterr().err.lower()
 
-    # No state to compare, so it must not be rejected for mismatching...
-    assert bootstrap.resolve_authorization(result, "st-abc") == "AQBx-123"
-    # ...but it must say so, loudly, on stderr.
-    err = capsys.readouterr().err
-    assert "state" in err.lower()
-    assert "not be verified" in err.lower()
+
+def test_a_code_without_state_is_refused(capsys):
+    result = bootstrap.parse_pasted_redirect("https://example.com/threads-callback?code=AQBx-123")
+    with pytest.raises(SystemExit):
+        bootstrap.resolve_authorization(result, "st-abc")
+    assert "state mismatch" in capsys.readouterr().err.lower()
 
 
 def test_pasted_state_mismatch_is_rejected(capsys):
@@ -206,7 +216,8 @@ def test_pasted_state_mismatch_is_rejected(capsys):
     assert "state mismatch" in capsys.readouterr().err.lower()
 
 
-def test_pasted_error_params_surface_with_the_scope_hint(capsys):
+def test_pasted_error_params_surface_with_the_scope_hint(capsys, monkeypatch):
+    monkeypatch.setattr(bootstrap, "SCOPES", "threads_basic,threads_delete")
     result = bootstrap.parse_pasted_redirect(
         "https://example.com/threads-callback"
         "?error=invalid_request&error_description=Invalid+scope%3A+threads_delete"
@@ -243,9 +254,8 @@ def test_empty_paste_is_rejected_rather_than_exchanged(capsys):
 
 
 def test_bare_query_string_paste_still_checks_state():
-    """Someone may copy only the query, not the whole URL. Still not a bare code."""
+    """Someone may copy only the query, not the whole URL."""
     result = bootstrap.parse_pasted_redirect("?code=AQBx-123&state=st-abc")
-    assert result["bare_code"] is False
     assert result["code"] == "AQBx-123"
     assert bootstrap.resolve_authorization(result, "st-abc") == "AQBx-123"
     with pytest.raises(SystemExit):
@@ -279,14 +289,71 @@ def test_listener_wait_times_out_instead_of_spinning_forever():
     assert bootstrap.wait_for_callback(5.0, sink={"error": "access_denied"}) is True
 
 
-def test_loopback_listener_is_still_the_default_path():
+def test_loopback_listener_is_still_the_default_path(monkeypatch):
     """Nothing regresses if a loopback URI ever becomes usable again."""
     import importlib
-    import os
 
-    assert "THREADS_REDIRECT_URI" not in os.environ
+    monkeypatch.delenv("THREADS_REDIRECT_URI", raising=False)
     fresh = importlib.reload(bootstrap)
     assert fresh.REDIRECT_URI.startswith("http://127.0.0.1:")
     assert fresh.REDIRECT_URI.endswith("/callback")
     assert str(fresh.PORT) in fresh.REDIRECT_URI
     assert fresh.is_loopback_redirect(fresh.REDIRECT_URI) is True
+
+
+def _run_main_until_paste(monkeypatch, on_browser_open):
+    """Run main() with a loopback redirect and stop at the paste prompt."""
+
+    class ReachedPrompt(Exception):
+        pass
+
+    def prompt():
+        raise ReachedPrompt
+
+    monkeypatch.setenv("THREADS_APP_ID", "1")
+    monkeypatch.setenv("THREADS_APP_SECRET", "fake")
+    monkeypatch.setattr(bootstrap, "REDIRECT_URI", f"http://127.0.0.1:{bootstrap.PORT}/callback")
+    monkeypatch.setattr(bootstrap, "CALLBACK_TIMEOUT", 0.3)
+    monkeypatch.setattr(bootstrap, "captured", {})
+    monkeypatch.setattr(bootstrap.webbrowser, "open", on_browser_open)
+    monkeypatch.setattr(bootstrap, "prompt_for_redirect_url", prompt)
+    with pytest.raises(ReachedPrompt):
+        bootstrap.main()
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_a_stalled_connection_does_not_block_the_prompt(monkeypatch):
+    """Also: the port is closed by then, so a late redirect fails at once."""
+    monkeypatch.setattr(bootstrap, "PORT", _free_port())
+    stalled = []
+
+    def connect_and_say_nothing(_url):
+        stalled.append(socket.create_connection(("127.0.0.1", bootstrap.PORT), timeout=2))
+
+    # On a regression main() never returns, so close the socket to free it.
+    release = threading.Timer(5, lambda: [s.close() for s in stalled])
+    release.start()
+    started = time.monotonic()
+    try:
+        _run_main_until_paste(monkeypatch, connect_and_say_nothing)
+        assert time.monotonic() - started < 4
+        with pytest.raises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", bootstrap.PORT), timeout=2)
+    finally:
+        release.cancel()
+        for s in stalled:
+            s.close()
+
+
+def test_a_busy_port_falls_back_to_the_prompt(monkeypatch, capsys):
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        monkeypatch.setattr(bootstrap, "PORT", taken.getsockname()[1])
+        _run_main_until_paste(monkeypatch, lambda _url: None)
+    assert "cannot listen on port" in capsys.readouterr().err.lower()
