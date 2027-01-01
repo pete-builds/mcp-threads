@@ -54,6 +54,9 @@ jobs:
   scan:
     name: Trivy filesystem scan
     runs-on: ubuntu-latest
+    env:
+      # Trivy finds lockfiles by name and does not know this one.
+      TRIVY_FILE_PATTERNS: 'pip:requirements\.lock$'
     steps:
       - uses: actions/checkout@v7
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -63,6 +66,12 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           ignore-unfixed: true
+
+      - name: Fail if Trivy did not read the lockfile
+        run: |
+          trivy fs --quiet --format cyclonedx --output "$RUNNER_TEMP/sbom.json" .
+          grep -q '"name": "requirements.lock"' "$RUNNER_TEMP/sbom.json"
+          echo "Trivy read $(grep -c '"purl": "pkg:pypi/' "$RUNNER_TEMP/sbom.json") packages, the lock pins $(grep -c '^[^ #]*==' requirements.lock)"
 
   secrets:
     name: Secret scan
